@@ -30,6 +30,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 
 internal val LocalNagiHaze = compositionLocalOf<HazeState?> { null }
@@ -87,7 +88,7 @@ fun ProgressiveBlurScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val density = LocalDensity.current
-    val hardware = hardwareBlurAllowed() && blurEnabled
+    val hardware = hardwareBlurAllowed() && blurEnabled && !LocalNagiEink.current
     val hazeState = rememberHazeState(blurEnabled = hardware)
     SideEffect { hazeState.blurEnabled = hardware }
     val chromeSpec = NagiMaterials.chrome()

@@ -238,7 +238,7 @@ fun NagiApp(
         Box(Modifier.fillMaxSize())
         return
     }
-    val hardwareBlur = rememberHardwareBlurAllowed()
+    val hardwareBlur = rememberHardwareBlurAllowed() && !preferences.einkMode
     ProvideAppAccountLocals(
         account = account,
         identityVm = identityVm,
@@ -248,7 +248,7 @@ fun NagiApp(
         updateVm = updateVm,
         hardwareBlur = hardwareBlur,
     ) {
-        NagiTheme(preferences.theme, preferences.lightTheme) {
+        NagiTheme(preferences.theme, preferences.lightTheme, preferences.einkMode) {
             val colors = NagiThemeTokens.colors
             if (!account.ready) {
                 Surface(Modifier.fillMaxSize(), color = colors.groupedCanvas, shadowElevation = 0.dp, tonalElevation = 0.dp) {

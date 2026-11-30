@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.nagi.app.data.ReadingPreferences
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.LightSemanticColors
 import dev.nagi.sdk.ContentBlock
@@ -52,17 +53,30 @@ import dev.nagi.app.ui.components.TrackSlotImageReadiness
 import dev.nagi.sdk.NgaSmile
 import java.util.concurrent.ConcurrentHashMap
 
-private val contentColorCache = ConcurrentHashMap<Pair<String, Long>, Color>()
+private data class ContentColorKey(val name: String, val background: Long, val eink: Boolean)
 
-internal fun contentTextColor(name: String, background: Color): Color? {
+private val contentColorCache = ConcurrentHashMap<ContentColorKey, Color>()
+
+private fun einkGray(color: Color, background: Color): Color {
+    val level = color.luminance().coerceIn(0f, 1f)
+    val gray = Color(level, level, level, 1f)
+    val target = if (background.luminance() > 0.5f) Color.Black else Color.White
+    for (step in 0..100) {
+        val candidate = lerp(gray, target, step / 100f)
+        if (contrastRatio(candidate, background) >= 4.5f) return candidate
+    }
+    return target
+}
+
+internal fun contentTextColor(name: String, background: Color, eink: Boolean = false): Color? {
     val rgb = ContentColors.rgb[name] ?: return null
-    val key = name to background.value.toLong()
+    val key = ContentColorKey(name, background.value.toLong(), eink)
     contentColorCache[key]?.let { return it }
     val color = Color(rgb or 0xFF000000.toInt())
     val target = if (background.luminance() > 0.5f) Color.Black else Color.White
     var resolved = target
     for (step in 0..100) {
-        val candidate = lerp(color, target, step / 100f)
+        val candidate = lerp(if (eink) Color(color.luminance(), color.luminance(), color.luminance(), 1f) else color, target, step / 100f)
         val lighter = maxOf(candidate.luminance(), background.luminance())
         val darker = minOf(candidate.luminance(), background.luminance())
         if ((lighter + 0.05f) / (darker + 0.05f) >= 4.5f) {
@@ -114,9 +128,11 @@ internal fun resolveStyledTextColor(
     effectiveBackground: Color,
     inheritedTextColor: Color?,
     defaultTextColor: Color,
+    eink: Boolean = false,
 ): Color? {
     if (authorTextColor != null) {
         val candidate = Color(authorTextColor)
+        if (eink) return einkGray(candidate, effectiveBackground)
         return if (contrastRatio(candidate, effectiveBackground) >= 4.5f) {
             candidate
         } else if (authorBackground != null) {
@@ -144,6 +160,7 @@ internal fun paragraphText(
     background: Color = Color.White,
     onOpenUser: ((String) -> Unit)? = null,
     fontScale: Float = 1f,
+    eink: Boolean = false,
 ): AnnotatedString = buildAnnotatedString {
     appendSmileText(block.value, block.smiles)
     block.spans.forEach { span ->
@@ -160,7 +177,7 @@ internal fun paragraphText(
             fontWeight = if (span.bold) FontWeight.Bold else null,
             fontStyle = if (span.italic) FontStyle.Italic else null,
             textDecoration = decoration,
-            color = span.color?.let { contentTextColor(it, background) } ?: Color.Unspecified,
+            color = span.color?.let { contentTextColor(it, background, eink) } ?: Color.Unspecified,
             fontSize = spanFontSize,
         ), span.start, span.end)
         span.url?.let { url ->
@@ -184,9 +201,10 @@ internal fun PostParagraph(
     val colors = NagiThemeTokens.colors
     val openUser = LocalOpenUser.current
     val styleOverride = LocalPostStyleOverride.current
+    val eink = LocalNagiEink.current
     val effectiveBackground = styleOverride.background ?: colors.insetContainer
-    val text = remember(block, colors.goldText, effectiveBackground, styleOverride.fontScale, openUser) {
-        paragraphText(block, colors.goldText, effectiveBackground, openUser, styleOverride.fontScale)
+    val text = remember(block, colors.goldText, effectiveBackground, styleOverride.fontScale, openUser, eink) {
+        paragraphText(block, colors.goldText, effectiveBackground, openUser, styleOverride.fontScale, eink)
     }
     val inlineContent = remember(block.smiles) { smileInlineContent(block.smiles) }
     val fontSize = (preferences.fontSize + if (heading) 2 else 0) * styleOverride.fontScale

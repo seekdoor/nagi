@@ -1,6 +1,7 @@
 package dev.nagi.app.ui.post
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +33,7 @@ import dev.nagi.app.ui.components.frostedCapsuleBackdrop
 import dev.nagi.app.ui.components.nagiPressFeedback
 import dev.nagi.app.ui.components.NagiIcons
 import dev.nagi.app.ui.components.ProgressiveBlurScaffold
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.Space
 
@@ -65,13 +67,15 @@ internal fun ReaderScaffold(
 @Composable
 private fun ReaderReplyCapsule(onReply: () -> Unit, visible: Boolean) {
     val colors = NagiThemeTokens.colors
+    val eink = LocalNagiEink.current
+    val effectiveVisible = visible || eink
     val opacity by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(if (visible) 180 else 120),
+        targetValue = if (effectiveVisible) 1f else 0f,
+        animationSpec = if (eink) snap(0) else tween(if (visible) 180 else 120),
         label = "reader-reply-opacity",
     )
     val interactionSource = remember { MutableInteractionSource() }
-    val action = if (visible) {
+    val action = if (effectiveVisible) {
         Modifier
             .clickable(
                 role = Role.Button,
@@ -95,7 +99,7 @@ private fun ReaderReplyCapsule(onReply: () -> Unit, visible: Boolean) {
                 .heightIn(min = 42.dp)
                 .nagiPressFeedback(
                     interactionSource = interactionSource,
-                    enabled = visible,
+                    enabled = effectiveVisible,
                     pressedScale = 0.94f,
                     shape = CircleShape,
                 )

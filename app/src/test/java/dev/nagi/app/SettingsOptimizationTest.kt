@@ -84,6 +84,7 @@ class SettingsLogicTest {
             prefs.resetTypography()
             prefs.theme("system")
             prefs.lightTheme("light")
+            prefs.einkMode(false)
             prefs.clipboardLinkDetection(true)
             prefs.autoCheckUpdates(true)
             prefs.ngaDomain(NgaDomain.PRIMARY)
@@ -238,6 +239,7 @@ class SettingsUiTest {
             prefs.resetTypography()
             prefs.theme("system")
             prefs.lightTheme("light")
+            prefs.einkMode(false)
             prefs.clipboardLinkDetection(true)
             prefs.autoCheckUpdates(true)
             prefs.ngaDomain(NgaDomain.PRIMARY)
@@ -259,7 +261,7 @@ class SettingsUiTest {
             val density = LocalDensity.current
             val currentPrefs by prefs.preferences.collectAsStateWithLifecycle(ReadingPreferences())
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
-                NagiTheme(currentPrefs.theme, currentPrefs.lightTheme) {
+                NagiTheme(currentPrefs.theme, currentPrefs.lightTheme, currentPrefs.einkMode) {
                     SettingsScreen(
                         vm = vm,
                         preferences = currentPrefs,
@@ -288,6 +290,22 @@ class SettingsUiTest {
             runBlocking {
                 val updated = prefs.preferences.first()
                 updated.theme == "system" && updated.lightTheme == "paper"
+            }
+        }
+
+        // E-Ink switch persists and does not overwrite the saved appearance preferences
+        compose.onNodeWithContentDescription("墨水屏模式").performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            runBlocking { prefs.preferences.first().einkMode }
+        }
+        compose.onNodeWithContentDescription("墨水屏模式").assertIsOn()
+        compose.onNodeWithContentDescription("墨水屏模式").performClick()
+        compose.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            runBlocking {
+                val updated = prefs.preferences.first()
+                !updated.einkMode && updated.theme == "system" && updated.lightTheme == "paper"
             }
         }
 

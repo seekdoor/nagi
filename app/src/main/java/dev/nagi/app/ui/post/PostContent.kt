@@ -62,6 +62,7 @@ import dev.nagi.app.ui.components.FlatCard
 import dev.nagi.app.ui.components.NagiIcons
 import dev.nagi.app.ui.components.TrackSlotImageReadiness
 import dev.nagi.app.ui.components.formatAuthorDisplayName
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.Space
 import dev.nagi.sdk.ContentAlignment
@@ -276,6 +277,7 @@ private fun RenderContentBlocks(
                         effectiveBackground = effectiveBg,
                         inheritedTextColor = currentStyle.textColor,
                         defaultTextColor = colors.textPrimary,
+                        eink = LocalNagiEink.current,
                     )
                     val nextScale = (currentStyle.fontScale * (block.style.fontScale ?: 1f)).coerceIn(0.5f, 2.5f)
                     val nextAlign = when (block.style.alignment) {

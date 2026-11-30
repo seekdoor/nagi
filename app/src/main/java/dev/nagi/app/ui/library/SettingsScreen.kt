@@ -212,6 +212,13 @@ fun SettingsScreen(
                             onSelect = { idx -> vm.lightTheme(SettingsLightThemeOptions[idx].first) },
                         )
                     }
+                    SettingSwitchRow(
+                        position = CardGroupPosition.Single,
+                        title = "墨水屏模式",
+                        subtitle = "纯黑白界面，关闭模糊与动画；优先于浅色、深色与暖纸",
+                        checked = preferences.einkMode,
+                        onCheckedChange = vm::einkMode,
+                    )
                 }
                 SettingSectionTitle("阅读排版")
                 val sampleBlock = remember {

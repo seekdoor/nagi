@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.PaperSemanticColors
 
@@ -133,10 +134,27 @@ internal object NagiMaterials {
 
     @Composable
     @ReadOnlyComposable
-    fun specFor(tier: NagiMaterialTier): NagiMaterialSpec = when (tier) {
-        NagiMaterialTier.Chrome -> chrome()
-        NagiMaterialTier.Capsule -> capsule()
-        NagiMaterialTier.Menu -> menu()
+    fun specFor(tier: NagiMaterialTier): NagiMaterialSpec {
+        if (LocalNagiEink.current) {
+            val colors = NagiThemeTokens.colors
+            val opaque = colors.cardSurface
+            return NagiMaterialSpec(
+                style = HazeStyle(
+                    backgroundColor = opaque,
+                    tints = emptyList(),
+                    blurRadius = 0.dp,
+                    noiseFactor = 0f,
+                    fallbackTint = HazeTint(opaque),
+                ),
+                fallbackColor = opaque,
+                fallbackBorder = colors.cardBorder,
+            )
+        }
+        return when (tier) {
+            NagiMaterialTier.Chrome -> chrome()
+            NagiMaterialTier.Capsule -> capsule()
+            NagiMaterialTier.Menu -> menu()
+        }
     }
 }
 
@@ -145,7 +163,7 @@ internal fun Modifier.glassShadow(
     shape: Shape = CircleShape,
     enabled: Boolean = true,
 ): Modifier {
-    if (!enabled) return this
+    if (!enabled || LocalNagiEink.current) return this
     val isDark = NagiThemeTokens.colors.isDark
     val shadowAlpha = if (isDark) 0.03f else 0.09f
     return this.dropShadow(
@@ -165,16 +183,22 @@ internal fun Modifier.glassRim(
     customBorderColor: Color? = null,
     customBorderWidth: Dp = 1.dp,
 ): Modifier {
-    val isDark = NagiThemeTokens.colors.isDark
+    val colors = NagiThemeTokens.colors
+    val isDark = colors.isDark
+    val eink = LocalNagiEink.current
     return this.drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val hairlineWidth = if (customBorderColor != null) customBorderWidth.toPx() else 0.5.dp.toPx()
-        val hairlineColor = customBorderColor ?: if (isDark) {
-            Color.White.copy(alpha = 0.12f)
-        } else {
-            Color.Black.copy(alpha = 0.08f)
+        val hairlineColor = customBorderColor ?: when {
+            eink -> colors.cardBorder
+            isDark -> Color.White.copy(alpha = 0.12f)
+            else -> Color.Black.copy(alpha = 0.08f)
         }
-        val highlightPeak = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.50f)
+        val highlightPeak = when {
+            eink -> Color.Transparent
+            isDark -> Color.White.copy(alpha = 0.16f)
+            else -> Color.White.copy(alpha = 0.50f)
+        }
         val highlightHeight = (size.height * 0.40f).coerceAtLeast(1f)
         val highlightBrush = Brush.verticalGradient(
             0f to highlightPeak,

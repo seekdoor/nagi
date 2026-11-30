@@ -11,6 +11,7 @@
 - [ ] 独立控件热区至少 48dp，无障碍名称、角色、选中及禁用状态正确。
 - [ ] 系统栏、输入法和浮动控件不遮挡操作或列表末项；大字号下控件可增高。
 - [ ] 磨砂静态回退可用，动画关闭时交互正常；隐藏控件不拦截触控或保留动作语义；顶栏与底栏渐进过渡区无重影，悬浮控件淡阴影不被外层 `48dp` 热区容器裁切。
+- [ ] 墨水屏模式下页面为纯白底黑字，无金色/红色强调、模糊、渐变、阴影或按压过渡；帖内命名颜色为灰阶且链接保留下划线；回复胶囊常显；设置开关在 320dp 与 2x 字号下不裁切。
 - [ ] 弹窗、轻量悬浮面板、下拉菜单与浮动提示复用共享 `NagiDialog` / `NagiConfirmDialog` / `NagiFrostedSheet` / `ForumScopePickerSheet` / `FrostedDropdownMenu` 容器（`menu` 材质、发丝描边、顶部内高光、淡悬浮阴影、透明列表行或内嵌详情区与胶囊按钮），未使用未统一样式的原生 Material `AlertDialog`。
 - [ ] 胶囊在高饱和彩色底色合成后的主要文字对比度在浅色、深色与回退态均达到 `>= 4.5:1`，且快速滑动帧时间不劣于基线。
 - [ ] 加载、空、错误、刷新、追加状态可区分，刷新和失败保留已读内容。
@@ -52,6 +53,8 @@
 | NGA 收藏版块 | 游客不发请求并可引导登录；已登录读取 `forum_favor2` 区分版块与合集、匹配目录时对齐目录名称与图标（未匹配项保留服务端名称）；版块目录顶部分区、长按菜单、过滤与主题列表更多菜单；支持按账号隔离的本地排序（长按菜单进入排序态拖拽、无障碍上/下移、恢复默认，有本地顺序优先，无则回退 NGA 顺序）；收藏页双标签切换及位置保留、移除确认弹窗；写入确认后即时更新列表、拒绝保留原态、结果不明锁定至刷新核对 |
 
 ## 验证边界
+
+墨水屏视图（`add-eink-mode`）本地 **模拟测试通过**：`./gradlew --no-daemon --max-workers=1 -PchinaMirror :nga-sdk:check :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` 中 SDK 检查、Debug 构建与 lint（0 错误、12 警告）通过；应用单测 438 项中 436 项通过，新增 `EinkModeTest` 5 项及设置页开关持久化断言通过。**既有失败：** `PostShareCardTest` 的 2 项导出分享超时已在干净 HEAD `5f7673b` 上复现，属于本机 Robolectric 图形环境限制，与本次变更无关。**未验证：** 真机 E-Ink 刷新 / 残影、设备灰阶表现与 TalkBack 实机朗读。
 
 分享卡片重设计（默认含贴条/热评/前排回复、`浅色 / 深色 / 暖纸` 卡片切换、静态折叠与媒体标签、统一底部品牌栏与本地二维码）及全局 `暖纸` 浅色主题的本地 **模拟测试通过**：已运行 `./gradlew --no-daemon -PchinaMirror :nga-sdk:check :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` 全部通过（覆盖 `QrCodeEncoderTest`、`PostShareCardTest` 与 `SettingsOptimizationTest` 含 `320dp` + 2x 字号下切换 `暖纸` 主题）。**未验证：** 真机 / 模拟器实际导出 JPEG 图片观感、扫码器对导出二维码的实际识别率、`暖纸` 主题在真实 NGA 帖子富文本及导航栏中的视觉表现，以及 TalkBack 实机朗读效果。
 

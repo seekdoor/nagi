@@ -379,6 +379,7 @@ data class ReadingPreferences(
     val lineHeight: Int = DEFAULT_LINE_HEIGHT,
     val theme: String = "system",
     val lightTheme: String = "light",
+    val einkMode: Boolean = false,
     val clipboardLinkDetection: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val ngaDomain: NgaDomain = NgaDomain.PRIMARY,
@@ -413,6 +414,7 @@ class PreferenceStore @Inject constructor(@param:ApplicationContext private val 
     private val lineKey = intPreferencesKey("line")
     private val themeKey = stringPreferencesKey("theme")
     private val lightThemeKey = stringPreferencesKey("light_theme")
+    private val einkModeKey = booleanPreferencesKey("eink_mode")
     private val clipboardLinkKey = booleanPreferencesKey("clipboard_link_detection")
     private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates")
     private val ngaDomainKey = stringPreferencesKey("nga_domain")
@@ -424,6 +426,7 @@ class PreferenceStore @Inject constructor(@param:ApplicationContext private val 
         val fontSize = (it[fontKey] ?: DEFAULT_FONT_SIZE).coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE)
         val lineHeight = (it[lineKey] ?: DEFAULT_LINE_HEIGHT).coerceIn(MIN_LINE_HEIGHT, MAX_LINE_HEIGHT)
         val (theme, lightTheme) = resolveThemePreferences(it[themeKey], it[lightThemeKey])
+        val einkMode = it[einkModeKey] ?: false
         val clipboardDetection = it[clipboardLinkKey] ?: true
         val autoUpdates = it[autoCheckUpdatesKey] ?: true
         val domainName = it[ngaDomainKey]
@@ -437,6 +440,7 @@ class PreferenceStore @Inject constructor(@param:ApplicationContext private val 
             lineHeight = lineHeight,
             theme = theme,
             lightTheme = lightTheme,
+            einkMode = einkMode,
             clipboardLinkDetection = clipboardDetection,
             autoCheckUpdates = autoUpdates,
             ngaDomain = domain,
@@ -473,6 +477,10 @@ class PreferenceStore @Inject constructor(@param:ApplicationContext private val 
     suspend fun lightTheme(value: String) {
         val normalized = if (value in setOf("light", "paper")) value else "light"
         context.readingPreferences.edit { it[lightThemeKey] = normalized }
+    }
+
+    suspend fun einkMode(enabled: Boolean) {
+        context.readingPreferences.edit { it[einkModeKey] = enabled }
     }
 
     suspend fun clipboardLinkDetection(enabled: Boolean) {

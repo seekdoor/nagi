@@ -170,6 +170,30 @@ val PaperSemanticColors = NagiSemanticColors(
     isPaper = true,
 )
 
+val EinkSemanticColors = NagiSemanticColors(
+    isDark = false,
+    groupedCanvas = Color.White,
+    cardSurface = Color.White,
+    cardBorder = Color(0xFF767676),
+    insetContainer = Color.White,
+    frostedChrome = Color.White,
+    frostedDropdown = Color.White,
+    textPrimary = Color.Black,
+    textSecondary = Color(0xFF333333),
+    textMuted = Color(0xFF595959),
+    goldAccent = Color.Black,
+    goldSolidFill = Color.Black,
+    goldSolidContent = Color.White,
+    goldSolidText = Color.White,
+    goldContainer = Color.White,
+    goldText = Color.Black,
+    goldBorder = Color.Black,
+    destructive = Color.Black,
+    destructiveContainer = Color.White,
+    switchInactiveTrack = Color(0xFF767676),
+    switchActiveTrack = Color.Black,
+)
+
 // Subsetting keeps only Latin, digits, and common symbols so CJK falls back to the system sans-serif font.
 val NagiSansFontFamily = FontFamily(
     Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
@@ -297,6 +321,8 @@ data class NagiShapeTokens(
 val LocalNagiColors = staticCompositionLocalOf { LightSemanticColors }
 val LocalNagiTypography = staticCompositionLocalOf { NagiTypographyTokens() }
 val LocalNagiShapes = staticCompositionLocalOf { NagiShapeTokens() }
+val LocalNagiEink = staticCompositionLocalOf { false }
+val LocalNagiReduceMotion = staticCompositionLocalOf { false }
 
 object NagiThemeTokens {
     val colors: NagiSemanticColors
@@ -324,6 +350,17 @@ private val NagiMaterialShapes = Shapes(
 )
 
 private val DefaultTypeTokens = NagiTypographyTokens()
+
+// E-Ink panels benefit from heavier strokes; user-controlled font size and line height stay untouched.
+private val EinkTypeTokens = DefaultTypeTokens.copy(
+    largeTitle = DefaultTypeTokens.largeTitle.copy(fontWeight = FontWeight.Bold),
+    appBarTitle = DefaultTypeTokens.appBarTitle.copy(fontWeight = FontWeight.Bold),
+    sectionTitle = DefaultTypeTokens.sectionTitle.copy(fontWeight = FontWeight.Bold),
+    topicTitle = DefaultTypeTokens.topicTitle.copy(fontWeight = FontWeight.SemiBold),
+    cardTitle = DefaultTypeTokens.cardTitle.copy(fontWeight = FontWeight.SemiBold),
+    postBody = DefaultTypeTokens.postBody.copy(fontWeight = FontWeight.Medium),
+    bodyText = DefaultTypeTokens.bodyText.copy(fontWeight = FontWeight.Medium),
+)
 
 private val BaseMaterialTypography = Typography()
 
@@ -365,14 +402,16 @@ private val NagiTypography = Typography(
 
 private data class NagiPressIndication(
     private val overlayColor: Color,
+    private val reduceMotion: Boolean = false,
 ) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        NagiPressIndicationNode(interactionSource, overlayColor)
+        NagiPressIndicationNode(interactionSource, overlayColor, reduceMotion)
 }
 
 private class NagiPressIndicationNode(
     private val interactionSource: InteractionSource,
     private val overlayColor: Color,
+    private val reduceMotion: Boolean = false,
 ) : Modifier.Node(), DrawModifierNode {
     private val pressProgress = Animatable(0f)
     private var animJob: Job? = null
@@ -384,7 +423,7 @@ private class NagiPressIndicationNode(
                     is PressInteraction.Press -> {
                         animJob?.cancel()
                         animJob = launch {
-                            pressProgress.animateTo(
+                            if (reduceMotion) pressProgress.snapTo(1f) else pressProgress.animateTo(
                                 targetValue = 1f,
                                 animationSpec = tween(durationMillis = 50, easing = FastOutLinearInEasing),
                             )
@@ -393,16 +432,20 @@ private class NagiPressIndicationNode(
                     is PressInteraction.Release, is PressInteraction.Cancel -> {
                         val activePress = animJob
                         animJob = launch {
-                            if (activePress?.isActive == true && pressProgress.value < 0.75f) {
+                            if (reduceMotion) {
+                                pressProgress.snapTo(0f)
+                            } else {
+                                if (activePress?.isActive == true && pressProgress.value < 0.75f) {
+                                    pressProgress.animateTo(
+                                        targetValue = 0.75f,
+                                        animationSpec = tween(durationMillis = 40, easing = FastOutLinearInEasing),
+                                    )
+                                }
                                 pressProgress.animateTo(
-                                    targetValue = 0.75f,
-                                    animationSpec = tween(durationMillis = 40, easing = FastOutLinearInEasing),
+                                    targetValue = 0f,
+                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                                 )
                             }
-                            pressProgress.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            )
                         }
                     }
                 }
@@ -421,6 +464,7 @@ private class NagiPressIndicationNode(
 
 private val LightPressIndication = NagiPressIndication(Color(0xFF1F1A12).copy(alpha = 0.042f))
 private val DarkPressIndication = NagiPressIndication(Color.White.copy(alpha = 0.065f))
+private val EinkPressIndication = NagiPressIndication(Color.Transparent, reduceMotion = true)
 
 @OptIn(ExperimentalMaterial3Api::class)
 private val LightRippleConfiguration = RippleConfiguration(
@@ -449,6 +493,7 @@ private val DarkRippleConfiguration = RippleConfiguration(
 fun NagiTheme(
     theme: String = "system",
     lightTheme: String = "light",
+    einkMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (theme) {
@@ -456,10 +501,11 @@ fun NagiTheme(
         "light", "paper" -> false
         else -> isSystemInDarkTheme()
     }
+    val useDarkColors = dark && !einkMode
     val isPaper = !dark && (theme == "paper" || lightTheme == "paper")
     val activity = LocalActivity.current as? ComponentActivity
     SideEffect {
-        val style = if (dark) {
+        val style = if (useDarkColors) {
             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         } else {
             SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -468,14 +514,15 @@ fun NagiTheme(
     }
 
     val semantic = when {
+        einkMode -> EinkSemanticColors
         dark -> DarkSemanticColors
         isPaper -> PaperSemanticColors
         else -> LightSemanticColors
     }
-    val typeTokens = DefaultTypeTokens
+    val typeTokens = if (einkMode) EinkTypeTokens else DefaultTypeTokens
     val shapeTokens = NagiShapeTokens()
 
-    val colors = if (dark) {
+    val colors = if (useDarkColors) {
         darkColorScheme(
             primary = semantic.goldText,
             onPrimary = Color(0xFF18120A),
@@ -535,13 +582,23 @@ fun NagiTheme(
         )
     }
 
-    val pressIndication = if (dark) DarkPressIndication else LightPressIndication
-    val rippleConfig = if (dark) DarkRippleConfiguration else LightRippleConfiguration
+    val pressIndication = when {
+        einkMode -> EinkPressIndication
+        dark -> DarkPressIndication
+        else -> LightPressIndication
+    }
+    val rippleConfig = when {
+        einkMode -> null
+        dark -> DarkRippleConfiguration
+        else -> LightRippleConfiguration
+    }
 
     CompositionLocalProvider(
         LocalNagiColors provides semantic,
         LocalNagiTypography provides typeTokens,
         LocalNagiShapes provides shapeTokens,
+        LocalNagiEink provides einkMode,
+        LocalNagiReduceMotion provides einkMode,
     ) {
         MaterialTheme(
             colorScheme = colors,
