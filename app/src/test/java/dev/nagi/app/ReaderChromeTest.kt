@@ -7,16 +7,20 @@ import android.view.View
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import dev.nagi.app.ui.components.PageTurnCapsule
 import dev.nagi.app.ui.post.ReaderScaffold
 import dev.nagi.app.ui.theme.NagiTheme
 import dev.nagi.app.ui.theme.NagiThemeTokens
@@ -73,6 +77,99 @@ class ReaderChromeTest {
         compose.runOnIdle { assertEquals(1, replies) }
         assertEquals(bounds, viewport.getUnclippedBoundsInRoot())
         assertEquals(slot, compose.onNodeWithTag("reader-reply-slot").getUnclippedBoundsInRoot())
+    }
+
+    @Test fun einkPageTurnButtonsFlankTheSlotAboveReplyAndExposeBothActions() {
+        var eink by mutableStateOf(false)
+        var enabled by mutableStateOf(true)
+        var down = 0
+        var up = 0
+        compose.setContent { NagiTheme(einkMode = eink) {
+            ReaderScaffold(
+                onReply = {}, scrollInProgress = false, turnEnabled = enabled,
+                onPageDown = { down++ }, onPageUp = { up++ }, topBar = {},
+            ) { Box(Modifier.fillMaxSize()) }
+        } }
+        val leftTag = "reader-page-turn-button-left"
+        val rightTag = "reader-page-turn-button"
+        compose.onNodeWithTag(leftTag).assertDoesNotExist()
+        compose.onNodeWithTag(rightTag).assertDoesNotExist()
+        compose.runOnIdle { eink = true }
+        val left = compose.onNodeWithTag(leftTag)
+            .assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val right = compose.onNodeWithTag(rightTag)
+            .assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val leftBounds = left.getUnclippedBoundsInRoot()
+        val rightBounds = right.getUnclippedBoundsInRoot()
+        val slot = compose.onNodeWithTag("reader-reply-slot").getUnclippedBoundsInRoot()
+        val reply = compose.onNodeWithContentDescription("回复帖子").getUnclippedBoundsInRoot()
+        assertEquals(slot.left.value, leftBounds.left.value, 1f)
+        assertEquals(slot.right.value, rightBounds.right.value, 1f)
+        assertEquals((leftBounds.top.value + leftBounds.bottom.value) / 2,
+            (rightBounds.top.value + rightBounds.bottom.value) / 2, 1f)
+        assertTrue("Right page turn must sit above the reply capsule", rightBounds.bottom <= reply.top)
+        val actions = right.fetchSemanticsNode().config[SemanticsActions.CustomActions].orEmpty()
+        assertTrue("向上翻一屏 action must be exposed", actions.any { it.label == "向上翻一屏" })
+        right.performClick()
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(1, down)
+        assertEquals(0, up)
+        right.performTouchInput { doubleClick(center) }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(1, down)
+        assertEquals(1, up)
+        left.performClick()
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(2, down)
+        left.performTouchInput { doubleClick(center) }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(2, down)
+        assertEquals(2, up)
+        compose.runOnIdle { enabled = false }
+        compose.onNodeWithTag(leftTag).assertDoesNotExist()
+        compose.onNodeWithTag(rightTag).assertDoesNotExist()
+        compose.onNodeWithContentDescription("回复帖子").assertIsDisplayed()
+    }
+
+    @Test fun einkPageTurnBackdropIsTranslucentOverContent() {
+        lateinit var view: View
+        compose.setContent {
+            NagiTheme(einkMode = true) {
+                view = LocalView.current
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PageTurnCapsule(
+                        enabled = true,
+                        onPageDown = {},
+                        onPageUp = {},
+                        tag = "translucent-turn",
+                    )
+                }
+            }
+        }
+        val bounds = compose.onNodeWithTag("translucent-turn").getUnclippedBoundsInRoot()
+        compose.runOnIdle {
+            val density = view.resources.displayMetrics.density
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val cx = ((bounds.left.value + bounds.right.value) / 2 * density).roundToInt()
+            val cy = ((bounds.top.value + bounds.bottom.value) / 2 * density).roundToInt()
+            // 采样图标左上方的底板区域（避开中心箭头），黑底上半透明白底应呈灰色而非纯白。
+            val sample = bitmap.getPixel(cx - (14 * density).roundToInt(), cy - (14 * density).roundToInt())
+            val red = android.graphics.Color.red(sample)
+            val green = android.graphics.Color.green(sample)
+            val blue = android.graphics.Color.blue(sample)
+            File("build/ui-captures/reader-turn-translucent.png").apply { parentFile!!.mkdirs() }
+                .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            assertTrue("backdrop must be translucent over dark content (got R=$red G=$green B=$blue)", red in 20..180)
+            assertEquals(red, green)
+            assertEquals(green, blue)
+            bitmap.recycle()
+        }
     }
 
     @Test fun lightAndDarkReplyGlyphsShareGoldTextWithoutASolidGoldFill() {

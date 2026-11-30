@@ -73,7 +73,7 @@ class ReaderFixtureClient : NgaClient by FakeClient() {
                     else -> listOf(ContentBlock.Text("本页最后一层回复，不应被底部翻页控件遮挡。"))
                 })
         }
-        return PostPage(if (emptyPosts) emptyList() else posts.filter { authorId == null || it.authorId == authorId }, READER_TITLE, "7", page, 35, page < 2, 30, totalPages)
+        return PostPage(if (emptyPosts) emptyList() else posts.filter { authorId == null || it.authorId == authorId }, READER_TITLE, "7", page, 35, page < totalPages, 30, totalPages)
     }
 }
 
@@ -93,6 +93,7 @@ class ReaderPresentationTest {
     private var height by mutableIntStateOf(860)
     private var scale by mutableFloatStateOf(1f)
     private var theme by mutableStateOf("light")
+    private var eink by mutableStateOf(false)
     private lateinit var view: View
     @Inject lateinit var daos: ReadingDaoProvider
     @Before fun inject() { hilt.inject() }
@@ -104,7 +105,7 @@ class ReaderPresentationTest {
                 view = LocalView.current
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
-                    NagiTheme(theme) {
+                    NagiTheme(theme, einkMode = eink) {
                         Layout(content = { ReaderScreen("reader", ReadingPreferences(), back = {}) }) { children, _ ->
                             val w = width.dp.roundToPx(); val h = height.dp.roundToPx()
                             val child = children.single().measure(Constraints.fixed(w, h))
@@ -339,6 +340,20 @@ class ReaderPresentationTest {
         compose.onNodeWithTag("reader-reply-bar").assertDoesNotExist()
     }
 
+    @Test fun einkLastReplyCanScrollAboveBothPageTurnButtonsAtLargeFont() {
+        compose.runOnIdle { width = 320; scale = 2f; eink = true }
+        showReader()
+        compose.onNodeWithText("1 / 2").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("2")
+        compose.onNodeWithText("前往第 2 页").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        val body = compose.onNodeWithText("本页最后一层回复，不应被底部翻页控件遮挡。")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        val left = compose.onNodeWithTag("reader-page-turn-button-left").getUnclippedBoundsInRoot()
+        val right = compose.onNodeWithTag("reader-page-turn-button").getUnclippedBoundsInRoot()
+        assertTrue("Last reply must be reachable above the page turn row", body.bottom <= left.top && body.bottom <= right.top)
+    }
+
     @Test fun scrollingHidesReplyActionWithoutChangingViewportOrSlotBounds() {
         showReader()
         val list = compose.onNode(hasScrollToIndexAction())
@@ -355,6 +370,122 @@ class ReaderPresentationTest {
         compose.onNodeWithContentDescription("回复帖子").assertIsDisplayed().assertHasClickAction()
         assertEquals(viewport, list.getUnclippedBoundsInRoot())
         assertEquals(slot, compose.onNodeWithTag("reader-reply-slot").getUnclippedBoundsInRoot())
+    }
+
+    @Test fun einkPageTurnScrollsOneViewportAndDoubleClickReturns() {
+        compose.runOnIdle { eink = true }
+        showReader()
+        val turn = compose.onNodeWithTag("reader-page-turn-button").assertIsDisplayed()
+        compose.onNodeWithText("#0").assertIsDisplayed()
+        turn.performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.onNodeWithText("#0").assertIsNotDisplayed()
+        turn.performTouchInput { doubleClick(center) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithText("#0").assertIsDisplayed()
+    }
+
+    @Test fun einkPageTurnButtonHidesWhilePagesAreOpen() {
+        compose.runOnIdle { eink = true }
+        showReader()
+        compose.onNodeWithTag("reader-page-turn-button").assertIsDisplayed()
+        compose.onNodeWithText("1 / 2").performClick()
+        compose.onNodeWithTag("reader-page-turn-button").assertDoesNotExist()
+    }
+
+    @Test fun einkPageTurnButtonHidesWhileReplying() {
+        compose.runOnIdle { eink = true }
+        showReader()
+        compose.onNodeWithTag("reader-page-turn-button").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回复帖子").performClick()
+        compose.onNodeWithTag("reader-page-turn-button").assertDoesNotExist()
+        compose.onNodeWithContentDescription("关闭回复").performClick()
+        compose.onNodeWithTag("reader-page-turn-button").assertIsDisplayed()
+    }
+
+    @Test fun einkDoubleClickAtTopLoadsPreviousPageOnlyWhenAvailable() {
+        compose.runOnIdle { eink = true }
+        showReader()
+        val turn = compose.onNodeWithTag("reader-page-turn-button")
+        val initialCount = fixture.requests.size
+        turn.performTouchInput { doubleClick(center) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals(initialCount, fixture.requests.size)
+        compose.onNodeWithText("1 / 2").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("2")
+        compose.onNodeWithText("前往第 2 页").performClick()
+        compose.waitForIdle()
+        assertEquals(2 to null, fixture.requests.last())
+        turn.performTouchInput { doubleClick(center) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("requests=${fixture.requests}", 1 to null, fixture.requests.last())
+        compose.onNodeWithText("#30").assertExists()
+    }
+
+    @Test fun einkDownAtBottomDoesNotDuplicateNextPageRequest() {
+        fixture.totalPages = 3
+        compose.runOnIdle { eink = true }
+        showReader()
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(4)
+        compose.waitForIdle()
+        assertEquals(listOf(1 to null, 2 to null), fixture.requests)
+        list.performScrollToIndex(6)
+        compose.waitForIdle()
+        val thirdPageRequests = fixture.requests.count { it.first == 3 }
+        assertEquals(1, thirdPageRequests)
+        compose.onNodeWithTag("reader-page-turn-button").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals(thirdPageRequests, fixture.requests.count { it.first == 3 })
+        assertFalse(fixture.requests.any { it.first > 3 })
+    }
+
+    @Test fun einkPageTurnButtonsFlankTheSlotAtNarrowLargeFont() {
+        compose.runOnIdle { width = 320; scale = 2f; eink = true }
+        showReader()
+        val left = compose.onNodeWithTag("reader-page-turn-button-left").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val right = compose.onNodeWithTag("reader-page-turn-button").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val reply = compose.onNodeWithContentDescription("回复帖子").getUnclippedBoundsInRoot()
+        val viewport = compose.onNode(hasScrollToIndexAction()).getUnclippedBoundsInRoot()
+        assertTrue("Buttons must not overlap each other", left.right < right.left)
+        assertTrue("Page turn must not overlap the reply capsule", right.bottom <= reply.top)
+        assertTrue("Left button must stay in viewport", left.left >= viewport.left && left.top >= viewport.top)
+        assertTrue("Right button must stay in viewport", right.right <= viewport.right && right.bottom <= viewport.bottom)
+    }
+
+    @Test fun einkPageTurnKeepsTopPostBelowChrome() {
+        // 加长主帖，保证一屏之后仍有内容可滚，才能验证落点对齐而不是列表底部截断。
+        fixture.bodyText = "正文内容需要足够长，才能覆盖一整屏阅读区域并保持翻页落点可对齐。".repeat(24)
+        compose.runOnIdle { eink = true }
+        showReader()
+        compose.onNodeWithTag("reader-page-turn-button").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        // 翻页后第一条“仍可见”帖子的开头必须落在顶栏下方，不能被整屏滚动裁进顶栏覆盖区。
+        val authors = compose.onAllNodesWithText("这是一位名字很长的论坛测试用户", substring = true)
+        val visibleIndex = (0 until authors.fetchSemanticsNodes().size).first { authors[it].isDisplayed() }
+        val firstAuthor = authors[visibleIndex].getUnclippedBoundsInRoot()
+        val back = compose.onNodeWithContentDescription("返回").getUnclippedBoundsInRoot()
+        assertTrue("First visible post after page turn must start below the top bar", firstAuthor.top >= back.bottom)
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+    }
+
+    @Test fun einkSingleClickAdvancesToLaterFloor() {
+        compose.runOnIdle { eink = true }
+        showReader()
+        compose.onNodeWithTag("reader-page-turn-button").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        compose.onNodeWithText("#0").assertDoesNotExist()
+        compose.onNodeWithText("#2").assertIsDisplayed()
     }
 
     @Test fun captureReaderMatrix() {

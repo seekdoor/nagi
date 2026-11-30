@@ -178,8 +178,17 @@ private fun RelatedForumRow(
 }
 
 @Composable
-internal fun TopicSortMenu(current: TopicSort, recommendAvailable: Boolean, onSelect: (TopicSort) -> Unit) {
+internal fun TopicSortMenu(
+    current: TopicSort,
+    recommendAvailable: Boolean,
+    onSelect: (TopicSort) -> Unit,
+    onExpandedChange: (Boolean) -> Unit = {},
+) {
     var expanded by remember { mutableStateOf(false) }
+    fun setExpanded(value: Boolean) {
+        expanded = value
+        onExpandedChange(value)
+    }
     val allOptions = listOf(
         TopicSort.NEWEST to "最新发布",
         TopicSort.LAST_ACTIVE to "最近活跃",
@@ -190,7 +199,7 @@ internal fun TopicSortMenu(current: TopicSort, recommendAvailable: Boolean, onSe
     Box {
         CapsuleButton(
             text = activeLabel,
-            onClick = { expanded = true },
+            onClick = { setExpanded(true) },
             icon = NagiIcons.Sort,
             trailingIcon = NagiIcons.ChevronDown,
             style = CapsuleStyle.Neutral,
@@ -199,7 +208,7 @@ internal fun TopicSortMenu(current: TopicSort, recommendAvailable: Boolean, onSe
         )
         FrostedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { setExpanded(false) },
         ) {
             options.forEach { (option, label) ->
                 val active = current == option
@@ -207,7 +216,7 @@ internal fun TopicSortMenu(current: TopicSort, recommendAvailable: Boolean, onSe
                     text = label,
                     selected = active,
                     onClick = {
-                        expanded = false
+                        setExpanded(false)
                         onSelect(option)
                     },
                     modifier = Modifier.semantics { selected = active },

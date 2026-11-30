@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +32,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.nagi.app.ui.components.PageTurnCapsule
 import dev.nagi.app.ui.components.frostedCapsuleBackdrop
 import dev.nagi.app.ui.components.nagiPressFeedback
 import dev.nagi.app.ui.components.NagiIcons
@@ -42,6 +46,9 @@ internal fun ReaderScaffold(
     onReply: () -> Unit,
     scrollInProgress: Boolean,
     modifier: Modifier = Modifier,
+    turnEnabled: Boolean = false,
+    onPageDown: () -> Unit = {},
+    onPageUp: () -> Unit = {},
     topBar: @Composable () -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -50,14 +57,42 @@ internal fun ReaderScaffold(
         topBar = topBar,
         bottomEdgeBlur = false,
         bottomBar = {
-            Box(
+            val eink = LocalNagiEink.current
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = Space.lg, end = Space.lg, bottom = Space.lg)
                     .testTag("reader-reply-slot"),
-                contentAlignment = Alignment.CenterEnd,
+                horizontalAlignment = Alignment.End,
             ) {
-                ReaderReplyCapsule(onReply, visible = !scrollInProgress)
+                if (eink) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PageTurnCapsule(
+                            enabled = turnEnabled,
+                            onPageDown = onPageDown,
+                            onPageUp = onPageUp,
+                            tag = "reader-page-turn-button-left",
+                        )
+                        PageTurnCapsule(
+                            enabled = turnEnabled,
+                            onPageDown = onPageDown,
+                            onPageUp = onPageUp,
+                            tag = "reader-page-turn-button",
+                        )
+                    }
+                    Spacer(Modifier.height(Space.sm))
+                }
+                ReaderReplyCapsule(
+                    onReply,
+                    visible = !scrollInProgress,
+                    modifier = Modifier.align(Alignment.End),
+                )
             }
         },
         content = content,
@@ -65,7 +100,7 @@ internal fun ReaderScaffold(
 }
 
 @Composable
-private fun ReaderReplyCapsule(onReply: () -> Unit, visible: Boolean) {
+private fun ReaderReplyCapsule(onReply: () -> Unit, visible: Boolean, modifier: Modifier = Modifier) {
     val colors = NagiThemeTokens.colors
     val eink = LocalNagiEink.current
     val effectiveVisible = visible || eink
@@ -88,7 +123,7 @@ private fun ReaderReplyCapsule(onReply: () -> Unit, visible: Boolean) {
         Modifier.clearAndSetSemantics { }
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .graphicsLayer { alpha = opacity }
             .then(action),

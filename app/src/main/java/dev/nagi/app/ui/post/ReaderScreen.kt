@@ -32,12 +32,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +72,9 @@ import dev.nagi.sdk.PublishAction
 import dev.nagi.sdk.PublishTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.filter
 
 @Composable
@@ -188,6 +192,8 @@ fun ReaderScreen(
         }
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val replySession by replies.session.collectAsStateWithLifecycle()
+    val shareCardState by vm.shareCard.collectAsStateWithLifecycle()
     LaunchedEffect(state.id, state.loadedRevision) {
         if (state.id == id && state.loadedRevision > 0) ratings.onPostsReloaded(id, state.loadedRevision, state.loadedPostIds)
     }
@@ -247,6 +253,49 @@ fun ReaderScreen(
                 val currentPage by remember { derivedStateOf { state.locate(list.firstVisibleItemIndex)?.first ?: data.page } }
                 LaunchedEffect(currentPage) { visiblePage = currentPage }
                 var jumping by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+                val density = LocalDensity.current
+                var topCoverPx by remember { mutableIntStateOf(0) }
+                var bottomCoverPx by remember { mutableIntStateOf(0) }
+                // 每次翻页只滚动“可视内容区”高度：视口减去顶栏与底栏遮挡，
+                // 保证落到顶栏下方的新内容此前已经可见，不会被不透明顶栏盖住。
+                val readableScrollPx: () -> Float = {
+                    (list.layoutInfo.viewportSize.height - topCoverPx - bottomCoverPx)
+                        .coerceAtLeast(1).toFloat()
+                }
+                val turnEnabled = !jumping && !adjustingTypography && editingPostId == null &&
+                    viewerImages.isEmpty() && replySession == null && !shareCardState.open
+                val pageDown: () -> Unit = {
+                    scope.launch {
+                        val info = list.layoutInfo
+                        val scrolled = list.firstVisibleItemIndex > state.headerCount ||
+                            (list.firstVisibleItemIndex == state.headerCount && list.firstVisibleItemScrollOffset > 0)
+                        val atBottom = info.visibleItemsInfo.lastOrNull()?.index == info.totalItemsCount - 1
+                        if (scrolled && atBottom && state.hasMore) vm.loadNext()
+                        else {
+                            // offset 已扣除顶栏高度；取第一个起点在内容区底边之外的条目，
+                            // 一次滚动直接把它对齐到内容区顶端，避免二次滚动被合并/丢弃。
+                            val step = readableScrollPx()
+                            val anchor = info.visibleItemsInfo.firstOrNull { it.offset.toFloat() >= step }?.offset?.toFloat()
+                            val distance = maxOf(step, anchor ?: step)
+                            list.scroll { scrollBy(distance) }
+                        }
+                    }
+                }
+                val pageUp: () -> Unit = {
+                    scope.launch {
+                        val atTop = list.firstVisibleItemIndex == state.headerCount &&
+                            list.firstVisibleItemScrollOffset == 0
+                        if (atTop && state.startPage > 1) {
+                            scope.launch {
+                                vm.saveVisible(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, topicId = id)
+                            }
+                            vm.loadPrevious()
+                        } else {
+                            list.scroll { scrollBy(-readableScrollPx()) }
+                        }
+                    }
+                }
                 LaunchedEffect(list, state.loading) {
                     if (!state.loading) {
                         snapshotFlow { Triple(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, list.isScrollInProgress) }
@@ -275,6 +324,9 @@ fun ReaderScreen(
                 ReaderScaffold(
                     modifier = Modifier.widthIn(max = 760.dp),
                     scrollInProgress = list.isScrollInProgress,
+                    turnEnabled = turnEnabled,
+                    onPageDown = pageDown,
+                    onPageUp = pageUp,
                     onReply = { replies.open(PublishTarget(PublishAction.REPLY, topicId = id), "回复帖子") },
                     topBar = {
                         Column {
@@ -336,6 +388,8 @@ fun ReaderScreen(
                         }
                     },
                 ) { padding ->
+                    topCoverPx = with(density) { padding.calculateTopPadding().toPx().roundToInt() }
+                    bottomCoverPx = with(density) { padding.calculateBottomPadding().toPx().roundToInt() }
                     val hasMain = items.firstOrNull()?.floor == 0
                     val mainCount = if (hasMain) 1 else 0
                     LazyColumn(

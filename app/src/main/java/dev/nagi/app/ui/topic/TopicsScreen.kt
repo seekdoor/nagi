@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,8 +39,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -46,7 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -54,6 +60,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.nagi.app.data.ReadingPreferences
@@ -80,10 +87,12 @@ import dev.nagi.app.ui.components.NagiIcons
 import dev.nagi.app.ui.components.NagiPullToRefreshBox
 import dev.nagi.app.ui.components.NagiSheetHeader
 import dev.nagi.app.ui.components.Notice
+import dev.nagi.app.ui.components.PageTurnCapsule
 import dev.nagi.app.ui.components.ProgressiveBlurScaffold
 import dev.nagi.app.ui.components.TopicListFloatingDock
 import dev.nagi.app.ui.post.ComposerScreen
 import dev.nagi.app.ui.post.ReaderScreen
+import dev.nagi.app.ui.theme.LocalNagiEink
 import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.Space
 import dev.nagi.app.viewmodel.ComposerViewModel
@@ -95,6 +104,7 @@ import dev.nagi.sdk.PublishTarget
 import dev.nagi.sdk.Topic
 import dev.nagi.sdk.TopicSort
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -214,6 +224,7 @@ fun TopicsScreen(
     var choosingForum by rememberSaveable { mutableStateOf(false) }
     var showingRelatedForums by rememberSaveable { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
     val scope = remember(searchForums, scopeKey) { searchForums.firstOrNull { it.key == scopeKey } }
     val keyboard = LocalSoftwareKeyboardController.current
     var details by remember { mutableStateOf<Topic?>(null) }
@@ -223,6 +234,39 @@ fun TopicsScreen(
         animationSpec = tween(180),
         label = "topic chrome",
     )
+    val turnEnabled = activeForumId != null && !state.loading && !filterBusy &&
+        !replacingDraft && !composing && details == null && !showingSubforums &&
+        !showingRelatedForums && !choosingForum && !moreExpanded && !sortMenuExpanded
+    val turnScope = rememberCoroutineScope()
+    val turnDensity = LocalDensity.current
+    var turnTopCoverPx by remember { mutableIntStateOf(0) }
+    var turnBottomCoverPx by remember { mutableIntStateOf(0) }
+    // 每次翻页只滚动可视内容区高度，避免把屏幕外内容滚进顶栏下方被遮盖。
+    val readableTurnPx: () -> Float = {
+        (listState.layoutInfo.viewportSize.height - turnTopCoverPx - turnBottomCoverPx)
+            .coerceAtLeast(1).toFloat()
+    }
+    val pageDown: () -> Unit = {
+        turnScope.launch {
+            val info = listState.layoutInfo
+            val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            val atBottom = info.visibleItemsInfo.lastOrNull()?.index == info.totalItemsCount - 1
+            if (scrolled && atBottom && state.hasMore && !state.loading && state.error == null && !loadingMore) {
+                loadingMore = true
+                vm.load(false)
+            } else {
+                // offset 已扣除顶栏高度；一次滚动把内容区底边之外的第一条主题对齐到顶端。
+                val step = readableTurnPx()
+                val anchor = info.visibleItemsInfo.firstOrNull { it.offset.toFloat() >= step }?.offset?.toFloat()
+                listState.scroll { scrollBy(maxOf(step, anchor ?: step)) }
+            }
+        }
+    }
+    val pageUp: () -> Unit = {
+        turnScope.launch {
+            listState.scroll { scrollBy(-readableTurnPx()) }
+        }
+    }
 
     val currentForum = remember(directoryForums, activeForumId, activeCollection, activeTitle) {
         if (activeForumId == null) {
@@ -340,27 +384,56 @@ fun TopicsScreen(
                             bottomBar
                         } else {
                             {
-                                Box(
+                                val eink = LocalNagiEink.current
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = gutter, vertical = Space.sm),
-                                    contentAlignment = Alignment.Center,
+                                        .padding(horizontal = gutter, vertical = Space.sm)
+                                        .testTag("topic-bottom-slot"),
                                 ) {
-                                    TopicListFloatingDock(
-                                        onSubforumsClick = { showingSubforums = true },
-                                        subforumFilterActive = subforums.any { it.filterable && !it.selected },
-                                        subforumsContentDescription = if (subforums.any { it.filterable && !it.selected })
-                                            "子板块筛选，部分子板块已屏蔽" else "子板块筛选",
-                                        onSearchClick = onSearch,
-                                        onRefreshClick = {
-                                            loadingMore = false
-                                            vm.load(true)
-                                        },
-                                        onComposeClick = openComposer,
-                                        searchLabel = "搜索当前版面",
-                                        searchContentDescription = "搜索当前版面",
-                                        composeContentDescription = "发帖",
-                                    )
+                                    if (eink) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            PageTurnCapsule(
+                                                enabled = turnEnabled,
+                                                onPageDown = pageDown,
+                                                onPageUp = pageUp,
+                                                tag = "topic-page-turn-button-left",
+                                            )
+                                            PageTurnCapsule(
+                                                enabled = turnEnabled,
+                                                onPageDown = pageDown,
+                                                onPageUp = pageUp,
+                                                tag = "topic-page-turn-button",
+                                            )
+                                        }
+                                        Spacer(Modifier.height(Space.sm))
+                                    }
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        TopicListFloatingDock(
+                                            onSubforumsClick = { showingSubforums = true },
+                                            subforumFilterActive = subforums.any { it.filterable && !it.selected },
+                                            subforumsContentDescription = if (subforums.any { it.filterable && !it.selected })
+                                                "子板块筛选，部分子板块已屏蔽" else "子板块筛选",
+                                            onSearchClick = onSearch,
+                                            onRefreshClick = {
+                                                loadingMore = false
+                                                vm.load(true)
+                                            },
+                                            onComposeClick = openComposer,
+                                            searchLabel = "搜索当前版面",
+                                            searchContentDescription = "搜索当前版面",
+                                            composeContentDescription = "发帖",
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -493,6 +566,8 @@ fun TopicsScreen(
                             }
                         },
                     ) { chromePadding ->
+                        turnTopCoverPx = with(turnDensity) { chromePadding.calculateTopPadding().toPx().roundToInt() }
+                        turnBottomCoverPx = with(turnDensity) { chromePadding.calculateBottomPadding().toPx().roundToInt() }
                         NagiPullToRefreshBox(
                             isRefreshing = state.loading && state.items.isNotEmpty() && !loadingMore,
                             onRefresh = {
@@ -523,10 +598,15 @@ fun TopicsScreen(
                                                 verticalArrangement = Arrangement.spacedBy(Space.xs),
                                                 itemVerticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                TopicSortMenu(sort, recommendAvailable) { next ->
-                                                    loadingMore = false
-                                                    vm.changeSort(next)
-                                                }
+                                                TopicSortMenu(
+                                                    current = sort,
+                                                    recommendAvailable = recommendAvailable,
+                                                    onSelect = { next ->
+                                                        loadingMore = false
+                                                        vm.changeSort(next)
+                                                    },
+                                                    onExpandedChange = { sortMenuExpanded = it },
+                                                )
                                                 if (!activeCollection.isNullOrBlank()) {
                                                     NeutralTagBadge(text = "主题合集")
                                                 }
