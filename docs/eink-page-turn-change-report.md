@@ -1,6 +1,6 @@
 # 墨水屏离散翻页功能变更说明
 
-> 日期：2026-11-30　|　仓库：`D:\projects\nagi`　|　状态：已实现、已验证、尚未 `git commit`
+> 日期：2026-11-30　|　仓库：`D:\projects\nagi`　|　状态：已实现、已验证、已提交并推送（`b9b3dc9` → `origin/master`）
 
 ## 1. 变更背景
 
@@ -119,4 +119,4 @@ Tracked 文件净变化：9 个文件、+448 / −38 行；另有 5 个新增文
 
 - Release APK：`D:\projects\nagi\app\build\outputs\apk\release\app-arm64-v8a-release.apk`。
 - **未在本次本地验证**：真机 E-Ink 残影表现、实际左右手持握舒适度、TalkBack 实机朗读。
-- 所有改动尚未 `git commit`。
+- 所有改动已提交为 `b9b3dc9` 并推送至 `origin/master`。
